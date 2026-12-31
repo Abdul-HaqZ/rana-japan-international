@@ -43,9 +43,9 @@ html, body { max-width: 100vw; }
 .loader-wheel { animation: loader-spin .55s linear infinite; }
 @keyframes loader-spin { to { transform: rotate(360deg); } }
 .loader-dashes { animation: loader-road .45s linear infinite; }
-@keyframes loader-road { to { stroke-dashoffset: -76; } }
-.loader-light { animation: loader-pass 1.6s linear infinite; }
-@keyframes loader-pass { 0% { opacity: .25; } 45% { opacity: 1; } 100% { opacity: .25; } }
+@keyframes loader-road { to { stroke-dashoffset: 76; } }
+.loader-light { animation: loader-pass 1.35s linear infinite; }
+@keyframes loader-pass { from { transform: translateX(55px); } to { transform: translateX(-55px); } }
 @media (prefers-reduced-motion: reduce) {
   .loader-car, .loader-wheel, .loader-dashes, .loader-light { animation: none !important; }
   html { scroll-behavior: auto; }

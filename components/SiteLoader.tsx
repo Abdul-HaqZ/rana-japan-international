@@ -130,15 +130,15 @@ export default function SiteLoader() {
                       transform={`rotate(${a} ${w.cx} ${w.cy})`}
                     />
                   ))}
-                  <circle cx={w.cx} cy={w.cy} r="5" fill="#e10600" />
+                  <circle cx={w.cx} cy={w.cy} r="5" fill="#565b62" />
                 </g>
               </g>
             ))}
           </g>
           {/* road */}
-          <rect x="0" y="121" width="420" height="5" fill="#1d1e20" />
-          <line x1="0" y1="134" x2="420" y2="134" stroke="#f5f5f0" strokeWidth="5" strokeDasharray="42 34" className="loader-dashes" />
-          <rect x="0" y="143" width="420" height="3" fill="#e10600" opacity="0.55" />
+          <rect x="0" y="123" width="420" height="5" fill="#1d1e20" />
+          <line x1="0" y1="136" x2="420" y2="136" stroke="#f5f5f0" strokeWidth="5" strokeDasharray="42 34" className="loader-dashes" />
+          <rect x="0" y="145" width="420" height="3" fill="#e10600" opacity="0.55" />
         </svg>
       </div>
 

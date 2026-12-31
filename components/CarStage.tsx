@@ -64,7 +64,7 @@ function sampleStations(st: Station[], samples: number): Station[] {
   return out;
 }
 
-function loft(stations: Station[], samples: number) {
+function loft(stations: Station[], samples: number, archCut = false) {
   const ring: [number, number][] = [
     ...RING,
     ...RING.slice(1, -1).reverse().map(([z, y]) => [-z, y] as [number, number]),
@@ -74,7 +74,24 @@ function loft(stations: Station[], samples: number) {
   secs.forEach((s, i) => {
     ring.forEach(([zf, yf], j) => {
       const crownScale = yf > 0.8 ? 1 - (1 - s.crown) * ((yf - 0.8) / 0.2) : 1;
-      pos.push(s.x, s.bot + yf * (s.top - s.bot), zf * s.w * crownScale);
+      const y = s.bot + yf * (s.top - s.bot);
+      let z = zf * s.w * crownScale;
+      if (archCut && Math.abs(z) > 0.5) {
+        // Recess the flank inside each wheel arch so the solid loft
+        // never bulges through the tyre: inside the arch radius the
+        // body tucks to |z|<=0.60 (behind the wheel), blending back
+        // to the full flank outside it.
+        for (const cx of [1.45, -1.45]) {
+          const d = Math.hypot(s.x - cx, y - 0.41);
+          if (d < 0.56) {
+            const t = Math.min(1, Math.max(0, (d - 0.44) / 0.12));
+            const smooth = t * t * (3 - 2 * t);
+            const cap = 0.60 + smooth * 0.36;
+            if (Math.abs(z) > cap) z = Math.sign(z) * cap;
+          }
+        }
+      }
+      pos.push(s.x, y, z);
       uv.push(i / (samples - 1) * 6, j / ring.length);
     });
   });
@@ -132,7 +149,7 @@ const treadTex = () => canvasTexture(256, (c, s) => {
 
 const discTex = () => canvasTexture(256, (c, s) => {
   const g = c.createRadialGradient(s/2, s/2, 20, s/2, s/2, s/2);
-  g.addColorStop(0, "#6d7278"); g.addColorStop(0.75, "#a8adb4"); g.addColorStop(1, "#7c8188");
+  g.addColorStop(0, "#33363b"); g.addColorStop(0.75, "#4b4f55"); g.addColorStop(1, "#2c2f34");
   c.fillStyle = g; c.beginPath(); c.arc(s/2, s/2, s/2, 0, 7); c.fill();
   c.fillStyle = "#26282c";
   for (let ring = 0; ring < 3; ring++) for (let i = 0; i < 18; i++) {
@@ -183,46 +200,49 @@ function wheelFactory(shared: { tread: ThreeNS.Texture; disc: ThreeNS.Texture; s
     ];
     const tireGeo = new THREE.LatheGeometry(prof.map(([r, z]) => new THREE.Vector2(r, z)), 56);
     const tire = new THREE.Mesh(tireGeo, new THREE.MeshStandardMaterial({
-      color: 0x1d1e20, roughness: 0.88, bumpMap: shared.tread, bumpScale: 0.6,
+      // Neutral black rubber: low env response so paint/rim-light
+      // colour never tints the tyre, whatever the configurator paint.
+      color: 0x121315, roughness: 0.96, metalness: 0, envMapIntensity: 0.12,
+      bumpMap: shared.tread, bumpScale: 0.6,
     }));
     tire.rotation.x = Math.PI / 2;
     g.add(tire);
     // sidewall lettering ring (outer face)
     const sw = new THREE.Mesh(new THREE.RingGeometry(0.25, 0.355, 56),
-      new THREE.MeshStandardMaterial({ map: shared.side, transparent: true, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1 }));
+      new THREE.MeshStandardMaterial({ map: shared.side, color: 0x8f9296, transparent: true, alphaTest: 0.04, roughness: 0.95, metalness: 0, envMapIntensity: 0.1, polygonOffset: true, polygonOffsetFactor: -1 }));
     sw.position.z = outer * 0.122;
     if (outer < 0) sw.rotation.y = Math.PI;
     g.add(sw);
     // brake disc with drilled pattern + red caliper
     const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.205, 0.205, 0.028, 40),
-      new THREE.MeshStandardMaterial({ color: 0x8b9096, metalness: 0.9, roughness: 0.38 }));
+      new THREE.MeshStandardMaterial({ color: 0x3f4349, metalness: 0.85, roughness: 0.45, envMapIntensity: 0.5 }));
     disc.rotation.x = Math.PI / 2; disc.position.z = outer * 0.045;
     g.add(disc);
     const discFace = new THREE.Mesh(new THREE.CircleGeometry(0.205, 40),
-      new THREE.MeshStandardMaterial({ map: shared.disc, metalness: 0.75, roughness: 0.42 }));
+      new THREE.MeshStandardMaterial({ map: shared.disc, color: 0x9ba0a6, metalness: 0.7, roughness: 0.5, envMapIntensity: 0.45 }));
     discFace.position.z = outer * 0.061;
     if (outer < 0) discFace.rotation.y = Math.PI;
     g.add(discFace);
     const caliper = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.21, 0.07),
-      new THREE.MeshPhysicalMaterial({ color: 0xb40000, roughness: 0.32, clearcoat: 0.8 }));
+      new THREE.MeshPhysicalMaterial({ color: 0x2e3136, roughness: 0.4, clearcoat: 0.5, envMapIntensity: 0.4 }));
     caliper.position.set(0.145, 0.03, outer * 0.055);
     g.add(caliper);
     // rim barrel + five twin spokes, machined faces
     const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.292, 0.292, 0.20, 44, 1, true),
-      new THREE.MeshStandardMaterial({ color: 0x2c2e31, metalness: 0.85, roughness: 0.45, side: THREE.DoubleSide }));
+      new THREE.MeshStandardMaterial({ color: 0x232528, metalness: 0.8, roughness: 0.5, envMapIntensity: 0.4, side: THREE.DoubleSide }));
     barrel.rotation.x = Math.PI / 2;
     g.add(barrel);
-    const machined = new THREE.MeshStandardMaterial({ color: 0xb9bec6, metalness: 1, roughness: 0.26 });
-    const graphite = new THREE.MeshStandardMaterial({ color: 0x565b62, metalness: 0.95, roughness: 0.32 });
+    const machined = new THREE.MeshStandardMaterial({ color: 0xc3c8cf, metalness: 1, roughness: 0.3, envMapIntensity: 0.9 });
+    const graphite = new THREE.MeshStandardMaterial({ color: 0x6a7078, metalness: 0.95, roughness: 0.38, envMapIntensity: 0.7 });
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * Math.PI * 2;
       for (const off of [-0.085, 0.085]) {
-        const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.235, 0.045), machined);
+        const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.235, 0.045), graphite);
         const ang = a + off;
         spoke.position.set(Math.sin(ang) * 0.165, Math.cos(ang) * 0.165, outer * 0.095);
         spoke.rotation.z = -ang;
         g.add(spoke);
-        const face = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.225, 0.012), graphite);
+        const face = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.225, 0.012), machined);
         face.position.set(Math.sin(ang) * 0.165, Math.cos(ang) * 0.165, outer * 0.12);
         face.rotation.z = -ang;
         g.add(face);
@@ -242,7 +262,7 @@ function wheelFactory(shared: { tread: ThreeNS.Texture; disc: ThreeNS.Texture; s
       g.add(lug);
     }
     const cap = new THREE.Mesh(new THREE.CircleGeometry(0.026, 24),
-      new THREE.MeshStandardMaterial({ color: 0xa80000, roughness: 0.3, metalness: 0.4 }));
+      new THREE.MeshStandardMaterial({ color: 0x3a3e44, roughness: 0.35, metalness: 0.7, envMapIntensity: 0.6 }));
     cap.position.z = outer * 0.127;
     if (outer < 0) cap.rotation.y = Math.PI;
     g.add(cap);
@@ -278,7 +298,7 @@ function buildCar(paint: ThreeNS.MeshPhysicalMaterial, detail: boolean) {
     { x: -2.24, w: 0.888, top: 0.968, bot: 0.21, crown: 0.84 },
     { x: -2.42, w: 0.76, top: 0.90, bot: 0.30, crown: 0.78 },
     { x: -2.46, w: 0.56, top: 0.815, bot: 0.40, crown: 0.70 },
-  ], S), paint);
+  ], S, true), paint);
   body.castShadow = true; body.receiveShadow = true;
   car.add(body);
 
@@ -384,9 +404,22 @@ function buildCar(paint: ThreeNS.MeshPhysicalMaterial, detail: boolean) {
     car.add(mirror);
     car.add(tube([[0.80, 0.96, side * 0.82], [0.79, 1.0, side * 0.90]], 0.022, satinBlack, 8));
     // rocker panel + side indicator + fuel flap (rear, one side)
-    const rocker = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.13, 0.05), satinBlack);
-    rocker.position.set(0, 0.205, side * 0.885);
+    // Sill integrated into the flank: body-colour rounded panel tucked
+    // against the loft between the arches, thin dark lower edge only.
+    const sillShape = new THREE.Shape();
+    const sillLen = 0.94, sillH = 0.062;
+    sillShape.moveTo(-sillLen + sillH, -sillH);
+    sillShape.lineTo(sillLen - sillH, -sillH);
+    sillShape.absarc(sillLen - sillH, 0, sillH, -Math.PI / 2, Math.PI / 2, false);
+    sillShape.lineTo(-sillLen + sillH, sillH);
+    sillShape.absarc(-sillLen + sillH, 0, sillH, Math.PI / 2, Math.PI * 1.5, false);
+    const sillGeo = new THREE.ExtrudeGeometry(sillShape, { depth: 0.045, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.012, bevelSegments: 2, curveSegments: 16 });
+    const rocker = new THREE.Mesh(sillGeo, paint);
+    rocker.position.set(0, 0.245, side > 0 ? 0.845 : -0.89);
     car.add(rocker);
+    const sillEdge = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.028, 0.03), satinBlack);
+    sillEdge.position.set(0, 0.172, side * 0.862);
+    car.add(sillEdge);
     const indicator = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.03, 0.015),
       new THREE.MeshStandardMaterial({ color: 0xff9a2a, emissive: 0xcc6600, emissiveIntensity: 0.5 }));
     indicator.position.set(1.02, 0.72, side * 0.912);
@@ -524,15 +557,15 @@ function buildCar(paint: ThreeNS.MeshPhysicalMaterial, detail: boolean) {
   const shared = { tread: treadTex(), disc: discTex(), side: sidewallTex() };
   const makeWheel = wheelFactory(shared);
   const wheels: ThreeNS.Group[] = [];
-  for (const [x, z] of [[1.45, 0.80], [1.45, -0.80], [-1.45, 0.80], [-1.45, -0.80]] as const) {
+  for (const [x, z] of [[1.45, 0.82], [1.45, -0.82], [-1.45, 0.82], [-1.45, -0.82]] as const) {
     const side = (z > 0 ? 1 : -1) as 1 | -1;
     const well = new THREE.Mesh(new THREE.CircleGeometry(0.465, 44),
-      new THREE.MeshStandardMaterial({ color: 0x060607, roughness: 1 }));
-    well.position.set(x, 0.41, side * 0.90);
+      new THREE.MeshStandardMaterial({ color: 0x060607, roughness: 1, metalness: 0, envMapIntensity: 0.05 }));
+    well.position.set(x, 0.41, side * 0.70);
     if (side < 0) well.rotation.y = Math.PI;
     car.add(well);
-    const archTrim = new THREE.Mesh(new THREE.TorusGeometry(0.478, 0.020, 10, 44, Math.PI), satinBlack);
-    archTrim.position.set(x, 0.41, side * 0.912);
+    const archTrim = new THREE.Mesh(new THREE.TorusGeometry(0.472, 0.026, 10, 44, Math.PI), satinBlack);
+    archTrim.position.set(x, 0.41, side * 0.918);
     car.add(archTrim);
     const w = makeWheel(side);
     w.position.set(x, 0.398, z);
@@ -588,50 +621,55 @@ function buildProps() {
   });
   groups.push(ship);
 
-  // 2 road: dashes + streetlights
+  // 2 road: asphalt strip aligned with the car's heading (the group is
+  // rotated with the car each frame). Local +x is the direction of
+  // travel, so centre dashes stream toward local -x, past the car.
   const road = new THREE.Group();
+  const asphalt = new THREE.Mesh(new THREE.PlaneGeometry(20, 4.3),
+    new THREE.MeshStandardMaterial({ color: 0x17181b, roughness: 0.92, metalness: 0, envMapIntensity: 0.15 }));
+  asphalt.rotation.x = -Math.PI / 2; asphalt.position.y = 0.006;
+  asphalt.receiveShadow = true;
+  road.add(asphalt);
+  const edgeMat = new THREE.MeshStandardMaterial({ color: 0xd8d8d2, emissive: 0x55554e, emissiveIntensity: 0.3 });
+  for (const ez of [2.02, -2.02]) {
+    const edge = new THREE.Mesh(new THREE.BoxGeometry(20, 0.01, 0.09), edgeMat);
+    edge.position.set(0, 0.012, ez);
+    road.add(edge);
+  }
   const dashMat = new THREE.MeshStandardMaterial({ color: 0xf5f5f0, emissive: 0x888880, emissiveIntensity: 0.35 });
   for (let i = 0; i < 14; i++) {
     const dash = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.012, 0.14), dashMat);
-    dash.position.set(-9 + i * 1.45, 0.012, 1.85);
+    dash.position.set(-9.425 + i * 1.45, 0.014, 0);
     dash.userData.dash = true;
     road.add(dash);
-    const dash2 = dash.clone(); dash2.position.z = -1.85;
-    road.add(dash2);
   }
-  for (const x of [-4.5, 0, 4.5]) {
+  for (const x of [-7.5, -3.8, 0, 3.8, 7.5]) {
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 3.4, 10),
       new THREE.MeshStandardMaterial({ color: 0x2c2e33, roughness: 0.5, metalness: 0.6 }));
-    pole.position.set(x, 1.7, -3.1);
+    pole.position.set(x, 1.7, -2.75);
     road.add(pole);
-    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.11, 16, 12),
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.065, 16, 12),
       new THREE.MeshStandardMaterial({ color: 0xffd9a0, emissive: 0xffb45e, emissiveIntensity: 2.4 }));
-    lamp.position.set(x, 3.42, -3.1);
+    lamp.position.set(x, 3.42, -2.75);
     road.add(lamp);
   }
   groups.push(road);
 
-  // 3 keys: red carpet + floating key fob
+  // 3 keys: red carpet under the parked car only. (No floating key
+  // fob — it read as a stray key chain hovering over the roof.)
   const keys = new THREE.Group();
-  const carpet = new THREE.Mesh(new THREE.PlaneGeometry(7.5, 3.4),
-    new THREE.MeshStandardMaterial({ color: 0x6e0400, roughness: 0.95 }));
-  carpet.rotation.x = -Math.PI / 2; carpet.position.y = 0.015;
+  const carpetShape = new THREE.Shape();
+  const cw = 3.15, cd = 1.5, cr = 0.35;
+  carpetShape.moveTo(-cw + cr, -cd);
+  carpetShape.lineTo(cw - cr, -cd); carpetShape.absarc(cw - cr, -cd + cr, cr, -Math.PI / 2, 0, false);
+  carpetShape.lineTo(cw, cd - cr); carpetShape.absarc(cw - cr, cd - cr, cr, 0, Math.PI / 2, false);
+  carpetShape.lineTo(-cw + cr, cd); carpetShape.absarc(-cw + cr, cd - cr, cr, Math.PI / 2, Math.PI, false);
+  carpetShape.lineTo(-cw, -cd + cr); carpetShape.absarc(-cw + cr, -cd + cr, cr, Math.PI, Math.PI * 1.5, false);
+  const carpet = new THREE.Mesh(new THREE.ShapeGeometry(carpetShape, 20),
+    new THREE.MeshStandardMaterial({ color: 0x5c0300, roughness: 0.98, metalness: 0, envMapIntensity: 0.1 }));
+  carpet.rotation.x = -Math.PI / 2; carpet.position.y = 0.014;
+  carpet.receiveShadow = true;
   keys.add(carpet);
-  const fob = new THREE.Group();
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.028, 12, 36),
-    new THREE.MeshStandardMaterial({ color: 0xd7dade, metalness: 1, roughness: 0.15 }));
-  fob.add(ring);
-  const fobBody = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.46, 0.09),
-    new THREE.MeshPhysicalMaterial({ color: 0x101013, roughness: 0.25, clearcoat: 1 }));
-  fobBody.position.y = -0.42;
-  fob.add(fobBody);
-  const fobBtn = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.07, 0.02),
-    new THREE.MeshStandardMaterial({ color: 0xe10600, emissive: 0xe10600, emissiveIntensity: 0.7 }));
-  fobBtn.position.set(0, -0.36, 0.055);
-  fob.add(fobBtn);
-  fob.position.set(2.15, 1.85, 0.9);
-  fob.userData.fob = true;
-  keys.add(fob);
   groups.push(keys);
 
   return { groups, oceanGeo };
@@ -710,7 +748,7 @@ export default function CarStage() {
     key.shadow.camera.left = -5; key.shadow.camera.right = 5;
     key.shadow.camera.top = 5; key.shadow.camera.bottom = -5;
     scene.add(key);
-    const rim = new THREE.PointLight(0xe10600, 8, 18);
+    const rim = new THREE.PointLight(0xe10600, 2.6, 18);
     rim.position.set(-5.5, 2.2, -3.5);
     scene.add(rim);
     const fill = new THREE.PointLight(0xbfd0ff, 7, 20);
@@ -743,7 +781,7 @@ export default function CarStage() {
 
     let raf = 0, running = true, visible = true;
     const clock = new THREE.Clock();
-    let smoothChapter = 0, smoothRot = -0.40;
+    let smoothChapter = 0, smoothRot = -0.42, lastFrame = performance.now();
 
     const resize = () => {
       const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -752,7 +790,7 @@ export default function CarStage() {
       camera.aspect = w / h;
       const desktop = w > 900;
       carRoot.position.x = desktop ? 1.35 : 0;
-      carRoot.position.y = desktop ? 0.02 : -0.30; carRoot.scale.setScalar(desktop ? 0.94 : 0.78);
+      carRoot.position.y = desktop ? 0.02 : -0.30; carRoot.scale.setScalar(desktop ? 0.94 : 0.70);
       camera.position.z = desktop ? 8.4 : 12.6;
       camera.position.x = desktop ? 7.4 : 8.2;
       camera.updateProjectionMatrix();
@@ -778,7 +816,14 @@ export default function CarStage() {
     const paintTarget = new THREE.Color(PAINTS[0].hex);
     const render = () => {
       const t = clock.getElapsedTime();
-      smoothChapter += (state.current.chapter - smoothChapter) * (reduced ? 1 : 0.065);
+      // Time-based damping (not per-frame) so chapters settle in about
+      // a second on any GPU — per-frame lerp lagged a whole chapter
+      // behind the caption on slow devices, mixing road/car/props.
+      const now = performance.now();
+      const dt = Math.min(0.25, Math.max(0.001, (now - lastFrame) / 1000));
+      lastFrame = now;
+      const damp = (lambda: number) => reduced ? 1 : 1 - Math.exp(-lambda * dt);
+      smoothChapter += (state.current.chapter - smoothChapter) * damp(3.2);
       const ch = smoothChapter;
       const lo = Math.min(CHAPTERS.length - 2, Math.floor(ch));
       const frac = Math.min(1, Math.max(0, ch - lo));
@@ -786,7 +831,9 @@ export default function CarStage() {
       (scene.background as ThreeNS.Color).copy(tmpColor);
       scene.fog!.color.copy(tmpColor);
       key.color.copy(KEY_LIGHT[lo]).lerp(KEY_LIGHT[lo + 1], frac);
-      groups.forEach((g, i) => fadeGroup(g, Math.max(0, 1 - Math.abs(ch - i))));
+      // Sharper crossfade: props (road, carpet) belong to their chapter
+      // and must not bleed into the neighbouring one.
+      groups.forEach((g, i) => fadeGroup(g, Math.max(0, 1 - Math.abs(ch - i) * 1.45)));
 
       // ocean swell
       if (!reduced && Math.abs(ch - 1) < 1) {
@@ -800,26 +847,37 @@ export default function CarStage() {
       // road dashes stream past
       if (!reduced && Math.abs(ch - 2) < 1) {
         groups[2].children.forEach((d) => {
-          if (d.userData.dash) { d.position.x -= 0.055; if (d.position.x < -9.5) d.position.x += 19; }
+          if (d.userData.dash) { d.position.x -= 0.055 * dt * 60; if (d.position.x < -10.15) d.position.x += 20.3; }
         });
       }
-      // key fob float
-      const fob = groups[3].children.find((c) => c.userData.fob);
-      if (fob && !reduced) { fob.position.y = 1.85 + Math.sin(t * 1.6) * 0.09; fob.rotation.y = Math.sin(t * 0.9) * 0.5; }
-
       // car motion per chapter
       const shipBob = Math.max(0, 1 - Math.abs(ch - 1)) * (reduced ? 0 : Math.sin(t * 1.1) * 0.035);
       car.position.y = shipBob;
       car.rotation.z = Math.max(0, 1 - Math.abs(ch - 1)) * (reduced ? 0 : Math.sin(t * 0.8) * 0.012);
       const roadSpin = Math.max(0, 1 - Math.abs(ch - 2));
-      if (!reduced) wheels.forEach((w) => { w.rotation.z -= 0.012 + roadSpin * 0.16; });
+      if (!reduced) wheels.forEach((w) => { w.rotation.z -= roadSpin * 0.17 * dt * 60; });
 
-      const targetRot = -0.40 + ch * 0.62 + state.current.dragRot + state.current.mouseX * 0.28;
-      smoothRot += (targetRot - smoothRot) * (reduced ? 1 : 0.07);
+      // Heading per chapter: auction front 3/4 -> ship side -> road
+      // rear 3/4 driving away from camera -> keys parked rear 3/4.
+      const ROT = [-0.42, 0.22, 1.28, 1.82];
+      const rotLo = Math.min(ROT.length - 2, Math.floor(ch));
+      const rotFrac = Math.min(1, Math.max(0, ch - rotLo));
+      const rotEase = rotFrac * rotFrac * (3 - 2 * rotFrac);
+      const chapterRot = ROT[rotLo] + (ROT[rotLo + 1] - ROT[rotLo]) * rotEase;
+      const targetRot = chapterRot + state.current.dragRot + state.current.mouseX * 0.28;
+      smoothRot += (targetRot - smoothRot) * damp(4);
       carRoot.rotation.y = smoothRot;
+      // Road and carpet share the car's heading and centre, so the car
+      // always drives along the road (dashes stream local -x, i.e.
+      // backward past the car) and parks squarely on the carpet.
+      for (const g of [groups[2], groups[3]]) {
+        g.rotation.y = smoothRot;
+        g.position.x = carRoot.position.x;
+      }
+      ringLine.position.x = carRoot.position.x;
       camera.position.y = 1.5 + state.current.mouseY * -0.3 + ch * 0.08;
       camera.lookAt(carRoot.position.x * 0.55, 0.58, 0);
-      paint.color.lerp(paintTarget.set(state.current.paintHex), reduced ? 1 : 0.12);
+      paint.color.lerp(paintTarget.set(state.current.paintHex), damp(8));
       ringLine.rotation.z = reduced ? 0 : t * 0.05;
       renderer.render(scene, camera);
     };
