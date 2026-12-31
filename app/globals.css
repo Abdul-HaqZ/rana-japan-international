@@ -37,7 +37,17 @@ html, body { max-width: 100vw; }
 .tilt:hover { transform: translateY(-6px); }
 .marquee { display: flex; gap: 2.5rem; width: max-content; animation: marquee 32s linear infinite; }
 @keyframes marquee { to { transform: translateX(-50%); } }
+/* Site loader: car driving loop (pure CSS, runs before hydration). */
+.loader-car { animation: loader-bob .5s ease-in-out infinite alternate; }
+@keyframes loader-bob { from { transform: translateY(0); } to { transform: translateY(-2.5px); } }
+.loader-wheel { animation: loader-spin .55s linear infinite; }
+@keyframes loader-spin { to { transform: rotate(360deg); } }
+.loader-dashes { animation: loader-road .45s linear infinite; }
+@keyframes loader-road { to { stroke-dashoffset: -76; } }
+.loader-light { animation: loader-pass 1.6s linear infinite; }
+@keyframes loader-pass { 0% { opacity: .25; } 45% { opacity: 1; } 100% { opacity: .25; } }
 @media (prefers-reduced-motion: reduce) {
+  .loader-car, .loader-wheel, .loader-dashes, .loader-light { animation: none !important; }
   html { scroll-behavior: auto; }
   .reveal { opacity: 1; transform: none; transition: none; }
   .road-lines, .marquee, .grade-pop { animation: none !important; }

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { Footer, Header } from "@/components/Chrome";
+import SiteLoader from "@/components/SiteLoader";
 import { site } from "@/lib/site";
 import "./globals.css";
 
@@ -67,6 +68,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           Skip to content
         </a>
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+        <SiteLoader />
+        <noscript><style>{`.site-loader{display:none!important}`}</style></noscript>
         <Header />
         <main id="main">{children}</main>
         <Footer />

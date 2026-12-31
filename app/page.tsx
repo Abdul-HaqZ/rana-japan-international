@@ -1,7 +1,13 @@
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import CarCard from "@/components/CarCard";
 import { WhatsAppCTA } from "@/components/Chrome";
-import { FaqChat, GradeExplainer, Journey, LandedCalculator, Reveal } from "@/components/Interactive";
+import { Reveal } from "@/components/Interactive";
+// Below-the-fold widgets are code-split so first paint stays light.
+const LandedCalculator = dynamic(() => import("@/components/Interactive").then((m) => m.LandedCalculator));
+const GradeExplainer = dynamic(() => import("@/components/Interactive").then((m) => m.GradeExplainer));
+const Journey = dynamic(() => import("@/components/Interactive").then((m) => m.Journey));
+const FaqChat = dynamic(() => import("@/components/Interactive").then((m) => m.FaqChat));
 import CarStage from "@/components/CarStage";
 import { cars } from "@/lib/cars";
 import { SAMPLE_LABEL, site } from "@/lib/site";

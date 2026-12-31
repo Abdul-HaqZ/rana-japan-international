@@ -1,7 +1,11 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import * as THREE from "three";
+import type * as ThreeNS from "three";
+
+// Three.js is loaded lazily (dynamic import in the effect) so the hero
+// headline and page shell render before the heavy 3D chunk arrives.
+let THREE: typeof ThreeNS;
 import { WhatsAppCTA } from "./Chrome";
 import CarVisual from "./CarVisual";
 import { SAMPLE_LABEL } from "@/lib/site";
@@ -164,12 +168,12 @@ const plateTex = () => canvasTexture(256, (c, s) => {
   c.textAlign = "center"; c.fillText("UG · SAMPLE", s / 2, s * 0.33);
 });
 
-function tube(points: [number, number, number][], radius: number, mat: THREE.Material, seg = 40) {
+function tube(points: [number, number, number][], radius: number, mat: ThreeNS.Material, seg = 40) {
   const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
   return new THREE.Mesh(new THREE.TubeGeometry(curve, seg, radius, 8), mat);
 }
 
-function wheelFactory(shared: { tread: THREE.Texture; disc: THREE.Texture; side: THREE.Texture }) {
+function wheelFactory(shared: { tread: ThreeNS.Texture; disc: ThreeNS.Texture; side: ThreeNS.Texture }) {
   return (outer: 1 | -1) => {
     const g = new THREE.Group();
     // tyre: lathe profile with rounded shoulders
@@ -246,7 +250,7 @@ function wheelFactory(shared: { tread: THREE.Texture; disc: THREE.Texture; side:
   };
 }
 
-function buildCar(paint: THREE.MeshPhysicalMaterial, detail: boolean) {
+function buildCar(paint: ThreeNS.MeshPhysicalMaterial, detail: boolean) {
   const car = new THREE.Group();
   const S = detail ? 110 : 64;
   const carbon = new THREE.MeshStandardMaterial({ color: 0x131416, roughness: 0.5, metalness: 0.35 });
@@ -519,7 +523,7 @@ function buildCar(paint: THREE.MeshPhysicalMaterial, detail: boolean) {
   /* wheels + dark arch wells so body never shows through the arch */
   const shared = { tread: treadTex(), disc: discTex(), side: sidewallTex() };
   const makeWheel = wheelFactory(shared);
-  const wheels: THREE.Group[] = [];
+  const wheels: ThreeNS.Group[] = [];
   for (const [x, z] of [[1.45, 0.80], [1.45, -0.80], [-1.45, 0.80], [-1.45, -0.80]] as const) {
     const side = (z > 0 ? 1 : -1) as 1 | -1;
     const well = new THREE.Mesh(new THREE.CircleGeometry(0.465, 44),
@@ -539,11 +543,11 @@ function buildCar(paint: THREE.MeshPhysicalMaterial, detail: boolean) {
 }
 
 /* ---------------- chapter props (all code) ---------------- */
-function fadeGroup(g: THREE.Group, opacity: number) {
+function fadeGroup(g: ThreeNS.Group, opacity: number) {
   g.visible = opacity > 0.02;
   g.traverse((o) => {
     if (o instanceof THREE.Mesh) {
-      const m = o.material as THREE.MeshStandardMaterial;
+      const m = o.material as ThreeNS.MeshStandardMaterial;
       m.transparent = true;
       if (m.userData.baseOpacity === undefined) m.userData.baseOpacity = m.opacity;
       m.opacity = m.userData.baseOpacity * opacity;
@@ -552,7 +556,7 @@ function fadeGroup(g: THREE.Group, opacity: number) {
 }
 
 function buildProps() {
-  const groups: THREE.Group[] = [];
+  const groups: ThreeNS.Group[] = [];
 
   // 0 auction: spotlight cone + columns + grade plinth ring
   const auction = new THREE.Group();
@@ -633,31 +637,39 @@ function buildProps() {
   return { groups, oceanGeo };
 }
 
-const BG = [new THREE.Color(0x0a0a0c), new THREE.Color(0x08131f), new THREE.Color(0x14100d), new THREE.Color(0x0d0a08)];
-const KEY_LIGHT = [new THREE.Color(0xfff1d8), new THREE.Color(0xbfd9ff), new THREE.Color(0xffc98a), new THREE.Color(0xffe3b3)];
+const BG_HEX = [0x0a0a0c, 0x08131f, 0x14100d, 0x0d0a08];
+const KEY_HEX = [0xfff1d8, 0xbfd9ff, 0xffc98a, 0xffe3b3];
 
 /* ---------------- stage component ---------------- */
 export default function CarStage() {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const state = useRef({ chapter: 0, dragRot: 0, mouseX: 0, mouseY: 0, paint: new THREE.Color(PAINTS[0].hex), reduced: false });
+  const state = useRef({ chapter: 0, dragRot: 0, mouseX: 0, mouseY: 0, paintHex: PAINTS[0].hex, reduced: false });
   const [chapter, setChapter] = useState(0);
   const [paintIdx, setPaintIdx] = useState(0);
   const [webglOk, setWebglOk] = useState(true);
   const drag = useRef<{ x: number; rot: number } | null>(null);
 
-  useEffect(() => { state.current.paint.set(PAINTS[paintIdx].hex); }, [paintIdx]);
+  useEffect(() => { state.current.paintHex = PAINTS[paintIdx].hex; }, [paintIdx]);
 
   useEffect(() => {
     const canvas = canvasRef.current, wrap = wrapRef.current;
     if (!canvas || !wrap) return;
+    let cancelled = false;
+    let cleanup = () => {};
+    const signalReady = () => window.dispatchEvent(new Event("rana:hero-ready"));
+    (async () => {
+    THREE = await import("three");
+    if (cancelled) return;
+    const BG = BG_HEX.map((h) => new THREE.Color(h));
+    const KEY_LIGHT = KEY_HEX.map((h) => new THREE.Color(h));
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     state.current.reduced = reduced;
-    let renderer: THREE.WebGLRenderer;
+    let renderer: ThreeNS.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
-    } catch { setWebglOk(false); return; }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, window.innerWidth > 700 ? 2 : 1.6));
+    } catch { setWebglOk(false); signalReady(); return; }
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, window.innerWidth > 700 ? 1.25 : 1.25));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -693,7 +705,8 @@ export default function CarStage() {
     const key = new THREE.DirectionalLight(0xfff1d8, 1.7);
     key.position.set(4.5, 6.5, 3.5);
     key.castShadow = true;
-    key.shadow.mapSize.set(2048, 2048);
+    const shadowSize = 1024;
+    key.shadow.mapSize.set(shadowSize, shadowSize);
     key.shadow.camera.left = -5; key.shadow.camera.right = 5;
     key.shadow.camera.top = 5; key.shadow.camera.bottom = -5;
     scene.add(key);
@@ -762,6 +775,7 @@ export default function CarStage() {
     io.observe(wrap);
 
     const tmpColor = new THREE.Color();
+    const paintTarget = new THREE.Color(PAINTS[0].hex);
     const render = () => {
       const t = clock.getElapsedTime();
       smoothChapter += (state.current.chapter - smoothChapter) * (reduced ? 1 : 0.065);
@@ -769,7 +783,7 @@ export default function CarStage() {
       const lo = Math.min(CHAPTERS.length - 2, Math.floor(ch));
       const frac = Math.min(1, Math.max(0, ch - lo));
       tmpColor.copy(BG[lo]).lerp(BG[lo + 1], frac);
-      (scene.background as THREE.Color).copy(tmpColor);
+      (scene.background as ThreeNS.Color).copy(tmpColor);
       scene.fog!.color.copy(tmpColor);
       key.color.copy(KEY_LIGHT[lo]).lerp(KEY_LIGHT[lo + 1], frac);
       groups.forEach((g, i) => fadeGroup(g, Math.max(0, 1 - Math.abs(ch - i))));
@@ -805,25 +819,34 @@ export default function CarStage() {
       carRoot.rotation.y = smoothRot;
       camera.position.y = 1.5 + state.current.mouseY * -0.3 + ch * 0.08;
       camera.lookAt(carRoot.position.x * 0.55, 0.58, 0);
-      paint.color.lerp(state.current.paint, reduced ? 1 : 0.12);
+      paint.color.lerp(paintTarget.set(state.current.paintHex), reduced ? 1 : 0.12);
       ringLine.rotation.z = reduced ? 0 : t * 0.05;
       renderer.render(scene, camera);
     };
     const loop = () => { if (!running) return; raf = requestAnimationFrame(loop); if (visible) render(); };
-    if (reduced) { render(); const id = setInterval(render, 400); raf = id as unknown as number; }
-    else loop();
+    render();
+    signalReady();
+    // Start the continuous loop only after the loader fade, so a heavy
+    // first frames on weaker GPUs can't starve the reveal.
+    const loopTimer = window.setTimeout(() => {
+      if (reduced) { const id = setInterval(render, 400); raf = id as unknown as number; }
+      else loop();
+    }, 700);
 
-    return () => {
+    cleanup = () => {
       running = false;
+      window.clearTimeout(loopTimer);
       cancelAnimationFrame(raf);
       if (reduced) clearInterval(raf);
       window.removeEventListener("scroll", onScroll);
       ro.disconnect(); io.disconnect();
       renderer.dispose();
       scene.traverse((o) => {
-        if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
+        if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as ThreeNS.Material).dispose(); }
       });
     };
+    })();
+    return () => { cancelled = true; cleanup(); };
   }, []);
 
   const goChapter = (i: number) => {
